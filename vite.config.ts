@@ -226,7 +226,9 @@ export default defineConfig({
   ],
   lint: {
     ignorePatterns: [
+      'app/**',
       'docs/**',
+      'extension/**',
       'drizzle/**',
       'src/components/ui/**',
       'src/components/charts/**',
@@ -257,7 +259,9 @@ export default defineConfig({
   },
   fmt: {
     ignorePatterns: [
+      'app/**',
       'docs/**',
+      'extension/**',
       'drizzle/**',
       'src/components/ui/**',
       'src/components/charts/**',
