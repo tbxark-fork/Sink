@@ -1,17 +1,25 @@
 import { nanoid } from 'nanoid'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { storage } from 'wxt/utils/storage'
 
 import type { PublicRuntimeConfig } from '#shared/config/app'
+import { type ChartPaletteId, DEFAULT_CHART_PALETTE_ID } from '#shared/config/chart-palettes'
+import type { LocaleCode } from '#shared/config/locales'
+
+import { normalizeLocalePreference } from './i18n'
 
 export type ThemePreference = 'system' | 'light' | 'dark'
-export type LocalePreference = 'auto' | 'en' | 'zh-CN'
+export type LocalePreference = 'auto' | LocaleCode
 
 export interface InstanceProfile {
   id: string
   origin: string
   siteToken: string
+  cfAccessClientId?: string
+  cfAccessClientSecret?: string
   defaultDomain?: string
+  disableOg?: boolean
+  redirectWithQuery?: boolean
   cachedConfig?: PublicRuntimeConfig
   lastVerifiedAt?: number
 }
@@ -19,26 +27,27 @@ export interface InstanceProfile {
 export interface ExtensionPreferences {
   theme: ThemePreference
   locale: LocalePreference
+  quickShortenMenu: boolean
   autoCopyOnCreate: boolean
+  chartPalette: ChartPaletteId
 }
 
-export const DEFAULT_PREFERENCES: ExtensionPreferences = {
+const DEFAULT_PREFERENCES: ExtensionPreferences = {
   theme: 'system',
   locale: 'auto',
+  quickShortenMenu: false,
   autoCopyOnCreate: true,
+  chartPalette: DEFAULT_CHART_PALETTE_ID,
 }
 
 // Keep tokens strictly in `local:` storage so secrets never sync across browsers in plaintext.
-export const instancesStorage = storage.defineItem<InstanceProfile[]>('local:sink.instances', {
+const instancesStorage = storage.defineItem<InstanceProfile[]>('local:sink.instances', {
   fallback: [],
 })
 
-export const activeInstanceIdStorage = storage.defineItem<string | null>(
-  'local:sink.activeInstanceId',
-  {
-    fallback: null,
-  },
-)
+const activeInstanceIdStorage = storage.defineItem<string | null>('local:sink.activeInstanceId', {
+  fallback: null,
+})
 
 export const preferencesStorage = storage.defineItem<ExtensionPreferences>(
   'local:sink.preferences',
@@ -46,6 +55,14 @@ export const preferencesStorage = storage.defineItem<ExtensionPreferences>(
     fallback: DEFAULT_PREFERENCES,
   },
 )
+
+function normalizePreferences(raw?: Partial<ExtensionPreferences> | null): ExtensionPreferences {
+  return {
+    ...DEFAULT_PREFERENCES,
+    ...raw,
+    locale: normalizeLocalePreference(raw?.locale),
+  }
+}
 
 export async function getActiveInstance(): Promise<InstanceProfile | null> {
   const [instances, activeId] = await Promise.all([
@@ -112,7 +129,7 @@ export async function updatePreferences(
   return next
 }
 
-export interface ExtensionStorageSnapshot {
+interface ExtensionStorageSnapshot {
   ready: boolean
   instances: InstanceProfile[]
   activeInstance: InstanceProfile | null
@@ -120,42 +137,35 @@ export interface ExtensionStorageSnapshot {
 }
 
 export function useExtensionStorage(): ExtensionStorageSnapshot {
-  const [state, setState] = useState<ExtensionStorageSnapshot>({
-    ready: false,
-    instances: [],
-    activeInstance: null,
-    preferences: DEFAULT_PREFERENCES,
-  })
+  const [ready, setReady] = useState(false)
+  const [instances, setInstances] = useState<InstanceProfile[]>([])
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [preferences, setPreferences] = useState<ExtensionPreferences>(DEFAULT_PREFERENCES)
 
   useEffect(() => {
     let active = true
 
-    const sync = async () => {
-      const [instances, activeId, preferences] = await Promise.all([
-        instancesStorage.getValue(),
-        activeInstanceIdStorage.getValue(),
-        preferencesStorage.getValue(),
-      ])
+    void Promise.all([
+      instancesStorage.getValue(),
+      activeInstanceIdStorage.getValue(),
+      preferencesStorage.getValue(),
+    ]).then(([nextInstances, nextActiveId, nextPrefs]) => {
       if (!active) return
-      const activeInstance = instances.find((item) => item.id === activeId) ?? instances[0] ?? null
-      setState({
-        ready: true,
-        instances,
-        activeInstance,
-        preferences: { ...DEFAULT_PREFERENCES, ...preferences },
-      })
-    }
-
-    void sync()
-
-    const unwatchInstances = instancesStorage.watch(() => {
-      void sync()
+      setInstances(nextInstances)
+      setActiveId(nextActiveId)
+      setPreferences(normalizePreferences(nextPrefs))
+      setReady(true)
     })
-    const unwatchActive = activeInstanceIdStorage.watch(() => {
-      void sync()
+
+    // Watch each item independently so preference edits never recreate `activeInstance` references.
+    const unwatchInstances = instancesStorage.watch((next) => {
+      if (active) setInstances(next ?? [])
     })
-    const unwatchPrefs = preferencesStorage.watch(() => {
-      void sync()
+    const unwatchActive = activeInstanceIdStorage.watch((next) => {
+      if (active) setActiveId(next ?? null)
+    })
+    const unwatchPrefs = preferencesStorage.watch((next) => {
+      if (active) setPreferences(normalizePreferences(next))
     })
 
     return () => {
@@ -166,5 +176,10 @@ export function useExtensionStorage(): ExtensionStorageSnapshot {
     }
   }, [])
 
-  return state
+  const activeInstance = useMemo(
+    () => instances.find((item) => item.id === activeId) ?? instances[0] ?? null,
+    [instances, activeId],
+  )
+
+  return { ready, instances, activeInstance, preferences }
 }

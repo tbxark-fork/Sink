@@ -5,9 +5,10 @@ import { MetricsGroup } from './MetricsGroup'
 
 const TABS = {
   location: ['country', 'region', 'city'],
-  referer: ['referer', 'utm_source', 'utm_campaign', 'slug', 'domain'],
+  refererAll: ['referer', 'utm_source', 'utm_campaign', 'slug', 'domain'],
+  refererDetail: ['referer', 'utm_source', 'utm_campaign'],
   time: ['language', 'timezone'],
-  device: ['device', 'deviceType'],
+  device: ['deviceType', 'device'],
   browser: ['os', 'browser', 'browserType'],
 } as const
 
@@ -17,20 +18,22 @@ export function AnalysisMetricsSection({ linkId }: { linkId?: string }) {
   const translateTabs = (keys: readonly string[]) =>
     keys.map((tab) => t(`dashboard.metrics.${tab}`))
 
+  const refererTabs = linkId ? TABS.refererDetail : TABS.refererAll
+
   return (
-    <section aria-label={t('dashboard.details')} className="grid gap-8 lg:grid-cols-12">
-      <AnalysisLocations linkId={linkId} className="col-span-1 lg:col-span-8" />
+    <section aria-label={t('dashboard.details')} className="grid gap-4 lg:grid-cols-12">
+      <AnalysisLocations linkId={linkId} className="col-span-1 lg:col-span-7" />
       <MetricsGroup
         linkId={linkId}
-        className="lg:col-span-4"
+        className="lg:col-span-5"
         tabs={translateTabs(TABS.location)}
         rawTabs={TABS.location}
       />
       <MetricsGroup
         linkId={linkId}
         className="lg:col-span-6"
-        tabs={translateTabs(TABS.referer)}
-        rawTabs={TABS.referer}
+        tabs={translateTabs(refererTabs)}
+        rawTabs={refererTabs}
       />
       <MetricsGroup
         linkId={linkId}
