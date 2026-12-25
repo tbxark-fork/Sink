@@ -4,8 +4,8 @@ import { getRequestHost, getRequestProtocol } from 'nitro/h3'
 import type { Link } from '#shared/schemas/link'
 import { toErrorMessage } from '#shared/utils/error'
 
-import { getRuntimeConfig } from '../config/runtime'
-import type { ExpectedLinkVersion } from '../services/link-store/d1'
+import { getRuntimeConfig } from '../../config/runtime'
+import { getCloudflareContext } from '../../utils/bindings'
 import {
   d1CreateLink,
   d1CreateLinks,
@@ -14,15 +14,9 @@ import {
   d1GetActiveLinkVersions,
   d1HasActiveLinkVersion,
   d1UpdateLink,
-} from '../services/link-store/d1'
-import {
-  deleteLinkCache,
-  isActiveLinkExpiration,
-  putLinkCache,
-  readLegacyKvLink,
-} from '../services/link-store/kv'
-import { readCompletedLinkMigrationMarker } from '../services/link-store/migration'
-import { requireCloudflareEnv } from './bindings'
+  type ExpectedLinkVersion,
+} from './d1'
+import { deleteLinkCache, isActiveLinkExpiration, putLinkCache, readLegacyKvLink } from './kv'
 
 export {
   d1CountLinks as countLinks,
@@ -35,8 +29,8 @@ export {
   d1ListTags as listTags,
   d1SearchLinks as searchLinks,
   d1SetLinkOwner as setLinkOwner,
-} from '../services/link-store/d1'
-export { insertMigratedKvLink as migrateKvLink } from '../services/link-store/migration'
+} from './d1'
+export { insertMigratedKvLink as migrateKvLink } from './migration'
 
 export function normalizeSlug(event: H3Event, slug: string): string {
   const { caseSensitive } = getRuntimeConfig(event)
@@ -68,11 +62,22 @@ export async function getLink(
   const cached = await readLegacyKvLink(event, slug, cacheTtl)
   if (cached.link) return cached.link
 
-  if (!(await readCompletedLinkMigrationMarker(requireCloudflareEnv(event)))) return null
-
-  const stored = await d1GetActiveLink(event, slug)
+  const stored = await d1GetActiveLink(event, slug, { requireCompletedMigration: true })
   if (!stored) return null
-  await writeThroughCache(event, stored.link, stored.effectiveExpiresAt)
+  const refill = writeThroughCache(event, stored.link, stored.effectiveExpiresAt).catch(
+    async (error: unknown) => {
+      console.error({
+        event: 'link_cache.operation.failed',
+        operation: 'read-through',
+        slug,
+        error: toErrorMessage(error),
+      })
+      await deleteLinkCache(event, slug)
+    },
+  )
+  const context = getCloudflareContext(event)?.context
+  if (context) context.waitUntil(refill)
+  else await refill
   return stored.link
 }
 

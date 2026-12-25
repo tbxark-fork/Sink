@@ -6,8 +6,9 @@ import { CounterText } from '@/components/analytics/chart-text'
 import { BklitCard, SkeletonBox } from '@/components/ui'
 import type { LinkCounters } from '@/lib/api/types'
 import { useI18n } from '@/lib/i18n/provider'
-import { computePercentDelta } from '@/lib/stats'
 import { useAppTheme } from '@/lib/theme/provider'
+
+import { computePercentDelta } from '../../../../shared/utils/analytics-range'
 
 interface KpiStripProps {
   counters?: LinkCounters
@@ -76,7 +77,7 @@ export const KpiStrip = memo(function KpiStrip({ counters, previousCounters }: K
 
             {/* Reserve fixed height so toggling presets with/without deltas never shifts charts below */}
             <View style={styles.deltaRow}>
-              {item.value === undefined ? (
+              {previousCounters === undefined ? (
                 <SkeletonBox width="44%" height={12} />
               ) : delta !== null ? (
                 <>
